@@ -75,6 +75,87 @@ describe("RecordQuery", () => {
     });
   });
 
+  it("rebuilds records from a columnar page, related included", async () => {
+    const columnar = {
+      columns: [
+        "id",
+        "version",
+        "createdAt",
+        "updatedAt",
+        "status",
+        "total",
+        "related",
+      ],
+      rows: [
+        ["r1", 3, "c1", "u1", "approved", 1.5, { invoice: ["l1", "l1"] }],
+        ["r2", 1, "c2", "u2", null, 2, null],
+      ],
+      related: {
+        invoice: {
+          columns: ["id", "version", "createdAt", "updatedAt", "status"],
+          rows: [["l1", 2, "lc", "lu", "paid"]],
+        },
+      },
+      hasMore: true,
+      nextCursor: "n",
+    };
+    const http = new FakeHttp({
+      "POST /objects/obj-1/records/query": [columnar],
+    });
+    const handle = new ObjectHandle(http, meta, [
+      ...fields.slice(0, 1),
+      { ...field("total", "Tổng tiền"), type: "formula" },
+      {
+        ...field("invoice", "Hóa đơn"),
+        type: "relation",
+        config: { targetObjectId: "obj-2" },
+      },
+    ]);
+    const line: RecordDto = {
+      ...record("l1", { status: "paid" }),
+      objectId: "obj-2",
+      computedData: {},
+      computeStatus: "",
+      version: 2,
+      createdBy: "",
+      updatedBy: "",
+      createdAt: "lc",
+      updatedAt: "lu",
+    };
+
+    const page = await handle.records().columnar().fetch();
+
+    expect(http.body(0).format).toBe("columnar");
+    expect(page).toEqual({
+      records: [
+        {
+          ...record("r1", { status: "approved" }),
+          computedData: { total: 1.5 },
+          related: {
+            invoice: [line, line],
+          },
+          version: 3,
+          createdAt: "c1",
+          updatedAt: "u1",
+          computeStatus: "",
+          createdBy: "",
+          updatedBy: "",
+        },
+        {
+          ...record("r2", {}),
+          computedData: { total: 2 },
+          createdAt: "c2",
+          updatedAt: "u2",
+          computeStatus: "",
+          createdBy: "",
+          updatedBy: "",
+        },
+      ],
+      hasMore: true,
+      nextCursor: "n",
+    });
+  });
+
   it("rejects unknown fields with a helpful error", () => {
     const handle = new ObjectHandle(new FakeHttp({}), meta, fields);
     expect(() => handle.records().where("Ngày", "equals", "x")).toThrowError(

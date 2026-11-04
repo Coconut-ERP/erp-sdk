@@ -114,6 +114,9 @@ transaction as the rest of the row.
 .preload(field, { limit?, direction? })  // ≤ 10
 .limit(n)                                // ≤ 1,000 (server default 50 when omitted)
 .cursor(c) · .withTotal() · .build()     // build() shows the request body
+.columnar()                              // opt-in, smaller wire (preload too); records then carry
+                                         // no createdBy/updatedBy/computeStatus (all ""), and preloaded
+                                         // records hold every value in data (none in computedData)
 
 await .fetch()                           // { records, nextCursor, hasMore, total? }
 await .fetchAll({ max? })                // follows the cursor; no default cap

@@ -169,6 +169,7 @@ export interface QueryRecordsRequest {
   cursor?: string;
   limit?: number;
   includeTotal?: boolean;
+  format?: "rows" | "columnar";
 }
 
 export interface CreateRecordRequest {

@@ -7,6 +7,7 @@ import {
 } from "./errors";
 import { DataFrame, type Row } from "./frame";
 import type { Http } from "./http";
+import { COMPUTED_FIELD_TYPES } from "./schema";
 import type {
   BulkCreateRecordsResult,
   BulkUpdateRecordsResult,
@@ -599,6 +600,35 @@ export class ObjectHandle {
     return record.related?.[key] ?? [];
   }
 
+  recordsFromColumnar(table: ColumnarTable): RecordDto[] {
+    const isComputed = (column: string) =>
+      (COMPUTED_FIELD_TYPES as readonly string[]).includes(
+        this.byKey.get(column)?.type ?? "",
+      );
+    const related = new Map<string, Map<string, RecordDto>>();
+    for (const [key, sub] of Object.entries(table.related ?? {})) {
+      const targetId = this.byKey.get(key)?.config?.targetObjectId;
+      const records = decodeColumnar(
+        sub,
+        typeof targetId === "string" ? targetId : "",
+        () => false,
+      );
+      related.set(key, new Map(records.map((record) => [record.id, record])));
+    }
+    const column = table.columns.indexOf("related");
+    return decodeColumnar(table, this.id, isComputed).map((record, index) => {
+      const ids = column < 0 ? null : table.rows[index]?.[column];
+      if (!ids) return record;
+      record.related = Object.fromEntries(
+        Object.entries(ids as Record<string, string[]>).map(([key, list]) => [
+          key,
+          list.flatMap((id) => related.get(key)?.get(id) ?? []),
+        ]),
+      );
+      return record;
+    });
+  }
+
   rowFromRecord(record: RecordDto, by: "name" | "key" = "name"): Row {
     const row: Row = {
       id: record.id,
@@ -616,6 +646,46 @@ export class ObjectHandle {
   }
 }
 
+interface ColumnarTable {
+  columns: string[];
+  rows: unknown[][];
+  related?: Record<string, ColumnarTable>;
+}
+
+function decodeColumnar(
+  table: ColumnarTable,
+  objectId: string,
+  isComputed: (column: string) => boolean,
+): RecordDto[] {
+  return table.rows.map((cells) => {
+    const record: RecordDto = {
+      id: "",
+      objectId,
+      data: {},
+      computedData: {},
+      computeStatus: "",
+      version: 0,
+      createdBy: "",
+      updatedBy: "",
+      createdAt: "",
+      updatedAt: "",
+    };
+    table.columns.forEach((column, index) => {
+      const value = cells[index];
+      if (column === "id") record.id = value as string;
+      else if (column === "version") record.version = value as number;
+      else if (column === "createdAt") record.createdAt = value as string;
+      else if (column === "updatedAt") record.updatedAt = value as string;
+      else if (column !== "related" && value !== null && value !== undefined) {
+        if (isComputed(column))
+          record.computedData = { ...record.computedData, [column]: value };
+        else record.data[column] = value;
+      }
+    });
+    return record;
+  });
+}
+
 export class RecordQuery {
   private readonly filters: RecordFilter[] = [];
   private readonly sorts: RecordSort[] = [];
@@ -623,6 +693,7 @@ export class RecordQuery {
   private cursorValue?: string;
   private limitValue?: number;
   private includeTotalValue?: boolean;
+  private columnarValue?: boolean;
 
   constructor(
     private readonly http: Http,
@@ -703,6 +774,11 @@ export class RecordQuery {
     return this;
   }
 
+  columnar(): this {
+    this.columnarValue = true;
+    return this;
+  }
+
   withTotal(): this {
     this.includeTotalValue = true;
     return this;
@@ -716,6 +792,7 @@ export class RecordQuery {
       cursor: this.cursorValue,
       limit: this.limitValue,
       includeTotal: this.includeTotalValue,
+      format: this.columnarValue ? "columnar" : undefined,
     };
   }
 
@@ -735,12 +812,22 @@ export class RecordQuery {
     });
   }
 
-  async fetch(): Promise<RecordPage> {
-    return this.http.request<RecordPage>(
+  private async page(body: QueryRecordsRequest): Promise<RecordPage> {
+    const page = await this.http.request<RecordPage & Partial<ColumnarTable>>(
       "POST",
       `/objects/${this.object.id}/records/query`,
-      { body: this.build() },
+      { body },
     );
+    if (!page.columns || !page.rows) return page;
+    const { columns, rows, related, ...rest } = page;
+    return {
+      ...rest,
+      records: this.object.recordsFromColumnar({ columns, rows, related }),
+    };
+  }
+
+  async fetch(): Promise<RecordPage> {
+    return this.page(this.build());
   }
 
   async fetchAll(options: { max?: number } = {}): Promise<RecordDto[]> {
@@ -755,11 +842,7 @@ export class RecordQuery {
         limit: Math.min(this.limitValue ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE),
         includeTotal: undefined,
       };
-      const page = await this.http.request<RecordPage>(
-        "POST",
-        `/objects/${this.object.id}/records/query`,
-        { body },
-      );
+      const page = await this.page(body);
       records.push(...page.records);
       if (records.length >= max) return records.slice(0, max);
       if (!page.hasMore || !page.nextCursor) return records;
