@@ -29,6 +29,8 @@ function task(overrides: Partial<TaskDto> = {}): TaskDto {
     id: "t-1",
     boardId: "b-1",
     workspaceId: "ws-1",
+    type: "task",
+    content: {},
     title: "Hàng chậm luân chuyển — tháng 8",
     description: "",
     status: "todo",
@@ -64,6 +66,29 @@ describe("TaskBoardApi", () => {
     expect(
       http.calls.filter((call) => call.path === "/ai-task/boards"),
     ).toHaveLength(1);
+  });
+
+  it("refuses a report without content, and content on a plain task", async () => {
+    const http = new FakeHttp({
+      "GET /ai-task/boards": [[board()]],
+      "POST /ai-task/boards/b-1/tasks": [task({ type: "report" })],
+    });
+    const tasks = new TaskBoardApi(http);
+    await expect(
+      tasks.create({ title: "Doanh thu giảm", type: "report" }),
+    ).rejects.toBeInstanceOf(TaskBoardError);
+    const content = {
+      pattern: "p",
+      attribution: "a",
+      hypothesis: "h",
+      nextSteps: "n",
+      charts: [{ title: "t", sql: "SELECT 1", chartType: "number" }],
+    };
+    await expect(
+      tasks.create({ title: "Doanh thu giảm", content }),
+    ).rejects.toBeInstanceOf(TaskBoardError);
+    await tasks.create({ title: "Doanh thu giảm", type: "report", content });
+    expect(http.writeBodies()[0]).toMatchObject({ type: "report", content });
   });
 
   it("sends the server's shape for assignee, tags and due date", async () => {

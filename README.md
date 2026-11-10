@@ -22,10 +22,10 @@ attached to a [GitHub Release](https://github.com/Coconut-ERP/erp-sdk/releases) 
 install it by URL with any package manager:
 
 ```bash
-npm  install https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.4.1/erp-sdk.tgz
-bun  add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.4.1/erp-sdk.tgz
-pnpm add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.4.1/erp-sdk.tgz
-yarn add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.4.1/erp-sdk.tgz
+npm  install https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz
+bun  add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz
+pnpm add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz
+yarn add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz
 ```
 
 In a `package.json` dependency list that reads:
@@ -33,7 +33,7 @@ In a `package.json` dependency list that reads:
 ```json
 {
   "dependencies": {
-    "erp-sdk": "https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.4.1/erp-sdk.tgz"
+    "erp-sdk": "https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz"
   }
 }
 ```
@@ -133,7 +133,7 @@ See [docs/10-cli-va-ai-agent.md](docs/10-cli-va-ai-agent.md) (tiếng Việt).
 ## Quick start
 
 When the app is installed through the ERP's **Mini App module**
-(`POST /mini-apps`), the platform builds it with nixpacks and injects
+(`POST /mini-apps`), the platform builds it with Railpack and injects
 `ERP_BASE_URL`, `ERP_API_KEY` (rotated on every deploy), `ERP_WORKSPACE_ID`,
 and `PORT` into the container — so bootstrapping is just:
 
@@ -551,6 +551,23 @@ every call is limited by that user's own IAM permissions and row scopes —
 ERP's per-user data access (e.g. a generic data browser); a user without the
 underlying object permissions will get 403s inside the app.
 
+### Who may use which feature
+
+Under app authority the app gates its own features, keyed on the verified
+`user.id`. Two ways, chosen with whoever owns the app:
+
+- **ERP roles and groups** — `app.member(user.id)` returns the member's
+  `roles` (workspace role, then the custom IAM groups they are in) and flat
+  `permissions` (`resource:action`, `*` expanded, denies removed). Admins
+  manage membership in the ERP.
+- **The app's own role table** — an object declared in `schema.json` mapping
+  users to app-specific roles, read with an ordinary query.
+
+```ts
+const member = await app.member(req.erp.user.id);
+if (!member.roles.includes("Trưởng phòng")) return res.status(403).end();
+```
+
 ### How initData works (Telegram Mini App model)
 
 - The host asks the backend (`POST /auth/miniapp/init-data`) for a signed
@@ -579,7 +596,10 @@ Field types: `text`, `long_text`, `number`, `currency`, `percent`, `checkbox`,
 A `lookup` follows a relation of its own object; a `rollup` aggregates the
 records that link **in** — the relation lives on the child object and points at
 the parent, and the parent's rollup folds every child pointing at it (`sum` over
-none is `0`). Writing a child's relation is all it takes to count it.
+none is `0`), or with `first` / `last` carries one child's value ordered by an
+optional sort field (a customer's latest order code). Writing a child's relation is
+all it takes to count it. A lookup or rollup is hidden from a reader whose read
+scope is not unrestricted on every object down its chain.
 
 ## DataFrame — pandas-style analysis
 
@@ -727,6 +747,10 @@ development mode `run()` throws `DryRunUnsupportedError` instead. Pass
 `{ dryRun: false }` to run it anyway.
 
 ### Agent workflows — automation written as a prompt
+
+`list()` returns `manual` workflows only; `list({ mode: "self_driving" })` (or
+`"all"`) shows **scouts** — the self-optimizing loop: agent workflows created with `mode: "self_driving"`
+whose short prompt says what to watch and which file one report card per run.
 
 `kind: "agent"` keeps everything above — triggers, versions, publishing, webhook
 URL, run history — and changes one thing: a run executes no script. It opens a
@@ -1004,6 +1028,9 @@ const { tasks } = await member.tasks.list({ status: "review", tag: "kho" });
   server would answer 403.
 - **Every call is scoped to the caller's own board.** A task on someone else's
   board is `UnknownTaskError`; there is no admin override and no sharing.
+- A card is `type: "task"` (default) or `type: "report"`, which carries a
+  `TaskReportContent` — pattern, attribution, hypothesis, next steps and 1–10
+  dashboard charts. Scouts file these; `list({ type: "report" })` finds them.
 - `dueDate` is a `Date` or a full RFC 3339 timestamp and cannot be cleared;
   `metadata` on update replaces the whole object; `actor: { type: "agent", id }`
   signs a task or comment as an agent, unverified.

@@ -17,6 +17,7 @@ import type {
   SharingVisibility,
   WorkflowDto,
   WorkflowKind,
+  WorkflowMode,
   WorkflowRunDto,
   WorkflowRunOutput,
   WorkflowScriptError,
@@ -252,6 +253,7 @@ export interface CodeWorkflowSpec extends WorkflowSpecBase {
 export interface AgentWorkflowSpec extends WorkflowSpecBase {
   kind: "agent";
   prompt: string;
+  mode?: "manual" | "self_driving";
   code?: never;
   env?: never;
 }
@@ -294,6 +296,10 @@ export interface OffsetPageOptions {
   offset?: number;
 }
 
+export interface ListWorkflowsOptions extends OffsetPageOptions {
+  mode?: WorkflowMode | "all";
+}
+
 export interface WaitForRunOptions {
   /** Give up after this long. The run keeps going. Default 120 000 ms. */
   timeoutMs?: number;
@@ -317,10 +323,14 @@ export class WorkflowsApi {
   ) {}
 
   /** One page, newest first. The list omits each workflow's `code`. */
-  async list(options: OffsetPageOptions = {}): Promise<WorkflowDto[]> {
+  async list(options: ListWorkflowsOptions = {}): Promise<WorkflowDto[]> {
     return (
       (await this.http.request<WorkflowDto[]>("GET", "/workflows", {
-        query: { limit: options.limit, offset: options.offset },
+        query: {
+          limit: options.limit,
+          offset: options.offset,
+          mode: options.mode,
+        },
       })) ?? []
     );
   }
@@ -331,7 +341,11 @@ export class WorkflowsApi {
    * see comes back empty and ends the walk early.
    */
   async listAll(
-    options: { pageSize?: number; maxPages?: number } = {},
+    options: {
+      pageSize?: number;
+      maxPages?: number;
+      mode?: WorkflowMode | "all";
+    } = {},
   ): Promise<WorkflowDto[]> {
     const pageSize = options.pageSize ?? 100;
     const maxPages = options.maxPages ?? 50;
@@ -340,6 +354,7 @@ export class WorkflowsApi {
       const batch = await this.list({
         limit: pageSize,
         offset: page * pageSize,
+        mode: options.mode,
       });
       if (batch.length === 0) return all;
       all.push(...batch);
@@ -460,6 +475,7 @@ export class WorkflowsApi {
       body: {
         name: spec.name,
         kind,
+        mode: spec.kind === "agent" ? spec.mode : undefined,
         code: spec.code,
         prompt: spec.prompt,
         trigger: spec.trigger,
@@ -475,7 +491,7 @@ export class WorkflowsApi {
    * order as `client.object()` — and fetches the full definition.
    */
   async handle(nameOrId: string): Promise<WorkflowHandle> {
-    const workflows = await this.listAll();
+    const workflows = await this.listAll({ mode: "all" });
     const found = resolveByName(workflows, nameOrId);
     if (!found) {
       throw new UnknownWorkflowError(

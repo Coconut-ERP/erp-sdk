@@ -228,6 +228,23 @@ export interface UserDto {
   defaultWorkspaceId?: string;
 }
 
+export interface WorkspaceMemberDto {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  status: string;
+  email: string;
+  phoneNumber?: string;
+  displayName?: string;
+  profileImageUrl?: string;
+  jobTitle?: string;
+  joinedAt?: string;
+  lastSeenAt?: string;
+  createdAt: string;
+  roles: string[];
+  permissions: string[];
+}
+
 export interface MiniAppInitData {
   initData: string;
   expiresIn: number;
@@ -316,12 +333,15 @@ export type WorkflowStatus = "draft" | "active" | (string & {});
 
 export type WorkflowKind = "code" | "agent";
 
+export type WorkflowMode = "manual" | "self_driving" | "feed" | "self_remind";
+
 export interface WorkflowDto {
   id: string;
   workspaceId: string;
   name: string;
   description: string;
   kind: WorkflowKind;
+  mode: WorkflowMode;
   status: WorkflowStatus;
   visibility: SharingVisibility;
   trigger: WorkflowTrigger;
@@ -853,10 +873,40 @@ export interface TaskTagDto {
   color: string;
 }
 
+export type TaskType = "task" | "report";
+
+export interface TaskChart {
+  title: string;
+  sql: string;
+  chartType: string;
+  chartConfig?: Record<string, unknown>;
+  params?: Record<string, unknown>[];
+  values?: Record<string, unknown>;
+}
+
+export interface TaskReportContent {
+  pattern: string;
+  attribution: string;
+  hypothesis: string;
+  nextSteps: string;
+  charts: TaskChart[];
+  observations?: { chart: TaskChart; note?: string }[];
+  evidence?: {
+    label: string;
+    value: string;
+    unit?: string;
+    change?: string;
+    trend?: "up" | "down" | "flat";
+    note?: string;
+  }[];
+}
+
 export interface TaskDto {
   id: string;
   boardId: string;
   workspaceId: string;
+  type: TaskType;
+  content: TaskReportContent | Record<string, never>;
   title: string;
   description: string;
   status: TaskStatus;

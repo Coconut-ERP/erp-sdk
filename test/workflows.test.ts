@@ -31,6 +31,7 @@ function workflow(overrides: Partial<WorkflowDto> = {}): WorkflowDto {
     name: "Nhắc đơn quá hạn",
     description: "",
     kind: "code",
+    mode: "manual",
     status: "active",
     visibility: "workspace",
     trigger: { type: "manual" },
@@ -179,6 +180,15 @@ describe("WorkflowsApi", () => {
     expect(handle.id).toBe("wf-1");
     expect(handle.code).toBe(CODE);
     expect(handle.isPublished).toBe(true);
+  });
+
+  it("resolves across every mode, so a scout is found by name", async () => {
+    const http = new FakeHttp({
+      "GET /workflows": [[workflow({ mode: "self_driving" })]],
+      "GET /workflows/wf-1": [workflow({ mode: "self_driving" })],
+    });
+    await new WorkflowsApi(http).handle("Nhắc đơn quá hạn");
+    expect(http.calls[0]?.options.query).toMatchObject({ mode: "all" });
   });
 
   it("names the known workflows when the name is wrong", async () => {

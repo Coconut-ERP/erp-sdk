@@ -1,6 +1,6 @@
 ---
 name: erp-miniapp
-description: Builds mini apps on Coconut ERP with erp-sdk — small web apps that use the ERP as their database, access control and identity, opened inside the ERP. Covers `erp init`, declaring tables in schema.json and checking them with `assertSchema`, Telegram-style signed initData and `session()`, service-account permissions, and the deploy contract (nixpacks, PORT, relative URLs, schema review). Use when the user wants an app on the ERP ("a leave request app", "a data entry form for staff", "a dashboard app for managers", "a web app without its own database") or mentions mini apps, schema.json, initData or deploying to the ERP. Scripts that only read or write existing data are erp-data.
+description: Builds mini apps on Coconut ERP with erp-sdk — small web apps that use the ERP as their database, access control and identity, opened inside the ERP. Covers `erp init`, declaring tables in schema.json and checking them with `assertSchema`, Telegram-style signed initData and `session()`, service-account permissions, per-feature roles (ERP groups via `member()` or an app role table — always asked of the user), and the deploy contract (Railpack, PORT, own subdomain, schema review). Use when the user wants an app on the ERP ("a leave request app", "a data entry form for staff", "a dashboard app for managers", "a web app without its own database") or mentions mini apps, schema.json, initData or deploying to the ERP. Scripts that only read or write existing data are erp-data.
 ---
 
 # Mini apps on the ERP
@@ -11,7 +11,7 @@ data, access control and user identity through Telegram-style signed initData. T
 **server** half is required: it holds the API key and calls the ERP through the
 SDK. The **frontend** half is optional and never sees the key.
 
-Three constraints shape every design:
+Four constraints shape every design:
 
 1. **The app cannot create tables.** Its service account is a `writer` — full on
    records, files and dashboards, read-only on objects and fields. It declares the
@@ -19,7 +19,9 @@ Three constraints shape every design:
 2. **The app never receives a user JWT.** It receives signed `initData` and trades it
    for a verified identity with `session()`. → §3
 3. **The API key rotates on every deploy.** Read `process.env.ERP_API_KEY`; never
-   hard-code it or keep it anywhere else. → §4
+   hard-code it or keep it anywhere else. → §5
+4. **Who may use which feature is a design decision you MUST ask the user about**
+   before writing it — ERP roles and groups, or the app's own role table. → §4
 
 ## 1. Start from the scaffold
 
@@ -119,9 +121,32 @@ const mine = await leaves.records()
   .fetchAll();
 ```
 
-## 4. Deploy contract
+## 4. Feature permissions — ask before you build them
 
-The ERP builds with nixpacks and runs the container behind Traefik. The app must:
+When the app gates features ("only managers approve", "HR sees every request"), it
+knows who is calling from `session()`, and decides what they may do in one of two
+ways:
+
+| | A. The ERP's roles and groups | B. The app's own role table |
+| --- | --- | --- |
+| Source | `app.member(user.id)` → `roles` (workspace role + custom IAM groups) and `permissions` (`resource:action`, `*` expanded, denies removed) | An object declared in `schema.json` (e.g. `App Role`: user → role) that the app reads |
+| Managed by | Workspace admins, in the ERP | Whoever the app lets edit that table |
+| Fits | Roles that already mean something in the company (HR, Kế toán) | Roles that exist only in this app (approver of team X) |
+
+```ts
+const member = await app.member(req.erp.user.id);   // membership id or user id
+const canApprove = member.roles.includes("Trưởng phòng");
+```
+
+**MUST: ask the user which model to use before implementing any permission** —
+which features are gated, who holds each, and whether those people are already an
+ERP group (A) or should be listed in the app (B). Do not pick one silently, and do
+not hard-code user ids. Details, caching and both implementations:
+`references/identity.md#feature-permissions`.
+
+## 5. Deploy contract
+
+The ERP builds with Railpack and runs the container behind Traefik. The app must:
 
 - have a start command (Node: a `start` script);
 - **listen on `process.env.PORT` and bind `0.0.0.0`**, not `localhost`;
@@ -148,7 +173,7 @@ ask first.
 - `references/schema.md` — `schema.json` format, field types, backend rules,
   `validateSchema` / `planSchema` / `assertSchema`, evolving a schema.
 - `references/identity.md` — the initData flow, frontend and server code, the two
-  authority models, a security checklist.
+  authority models, feature permissions, a security checklist.
 - `references/deploy.md` — runtime contract, install sources, schema review, status
   lifecycle, operations, common errors.
 - Skill `erp-data` — queries, relations, `DataFrame`, SQL.

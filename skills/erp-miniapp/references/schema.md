@@ -66,9 +66,9 @@ Constants: `FIELD_TYPES`, `DECLARABLE_FIELD_TYPES`, `COMPUTED_FIELD_TYPES`.
 | --- | --- |
 | Names unique, case-insensitive | within the file |
 | Name length | ≤ 255 (`MAX_NAME_LENGTH`) |
-| Tables | ≤ 50 (`MAX_SCHEMA_OBJECTS`) |
-| Fields per table | ≤ 200 (`MAX_SCHEMA_FIELDS`) |
-| File size | ≤ 256 KB (`MAX_SCHEMA_BYTES`) |
+| Tables | ≤ 200 (`MAX_SCHEMA_OBJECTS`) |
+| Fields per table | ≤ 500 (`MAX_SCHEMA_FIELDS`) |
+| File size | ≤ 2 MB (`MAX_SCHEMA_BYTES`) |
 | `position` | non-negative integer |
 
 A violation is a 400 on upload whose message names the problem; show it to the user

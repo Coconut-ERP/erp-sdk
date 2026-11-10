@@ -38,10 +38,10 @@ const board = await erp.tasks.board();   // created on first call, id cached; ta
 | Method | Notes |
 | --- | --- |
 | `board()` · `updateBoard({ name?, description? })` | No create or delete — the board exists because the member does |
-| `list({ status?, priority?, assignee?, unassigned?, tag?, page?, perPage? })` · `listAll(options)` | `{ tasks, meta }`, newest first; `assignee` is `{ type, id }` |
+| `list({ type?, status?, priority?, assignee?, unassigned?, tag?, page?, perPage? })` · `listAll(options)` | `{ tasks, meta }`, newest first; `assignee` is `{ type, id }` |
 | `create(spec)` | See below |
 | `get(id)` | `TaskDetailDto`, tags and comments included |
-| `update(id, { title?, description?, status?, priority?, dueDate?, metadata? })` | |
+| `update(id, { title?, description?, status?, priority?, dueDate?, metadata?, content? })` | |
 | `setStatus(id, status)` · `assign(id, assignee \| null)` | `null` unassigns |
 | `delete(id, { dryRun? })` | Refuses in development mode |
 | `comments(id)` · `comment(id, content \| { content, attachmentUrl?, actor? })` | Oldest first |
@@ -61,8 +61,24 @@ const task = await erp.tasks.create({
 });
 ```
 
-Types — `TaskBoardDto`, `TaskDto`, `TaskDetailDto`, `TaskCommentDto`, `TaskActor` — and
-the enums `TASK_STATUSES` / `TASK_PRIORITIES` are exported from `erp-sdk`.
+Types — `TaskBoardDto`, `TaskDto`, `TaskDetailDto`, `TaskCommentDto`, `TaskActor`,
+`TaskReportContent` — and the enums `TASK_TYPES` / `TASK_STATUSES` / `TASK_PRIORITIES`
+are exported from `erp-sdk`.
+
+### Card types
+
+`type` is fixed at creation and tells the ERP how to draw the card:
+
+| `type` | `content` |
+| --- | --- |
+| `task` (default) | none — `{}` |
+| `report` | required, `TaskReportContent`: `pattern`, `attribution`, `hypothesis`, `nextSteps` (markdown), `charts` (1–10), optional `observations` (≤ 10 × `{ chart, note }`) and `evidence` (≤ 12 × `{ label, value, unit?, change?, trend?, note? }`) |
+
+A chart is `{ title, sql, chartType, chartConfig?, params?, values? }` — a dashboard
+query the ERP runs through the preview endpoint, so check each `sql` with
+`erp.sql(...)` first; the server does not compile it. Unknown keys in `content` are a
+400. Scouts (`mode: "self_driving"` workflows, the self-optimizing loop) file one
+`report` per run, tagged `scout`.
 
 ## Checked before sending
 
@@ -70,7 +86,8 @@ Each throws `TaskBoardError` with `.field` and `.reason`, and sends nothing:
 
 - a service-account key;
 - a missing or empty `title`, or any text over its limit;
-- a `status`, `priority` or actor type outside its enum;
+- a `type`, `status`, `priority` or actor type outside its enum;
+- a `report` without `content`, or `content` on a `task`;
 - a `dueDate` that is neither a `Date` nor a **full** RFC 3339 timestamp —
   `"2026-09-20"` fails;
 - a tag color that is not hex (`#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`), an empty tag

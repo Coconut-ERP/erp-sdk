@@ -33,6 +33,7 @@ import type {
   PermissionDto,
   RequiredPermission,
   UserDto,
+  WorkspaceMemberDto,
 } from "./types";
 import { WorkflowVariablesApi } from "./variables";
 import { WikiApi, type WikiPageHandle } from "./wiki";
@@ -454,6 +455,13 @@ export class ErpClient {
       client: this.asUser(session.accessToken),
       expiresIn: session.expiresIn,
     };
+  }
+
+  async member(id: string): Promise<WorkspaceMemberDto> {
+    return this.http.request<WorkspaceMemberDto>(
+      "GET",
+      `/workspaces/current/members/${encodeURIComponent(id)}`,
+    );
   }
 
   async hasObject(nameOrId: string): Promise<boolean> {

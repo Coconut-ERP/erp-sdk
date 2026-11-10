@@ -11,9 +11,9 @@
 /** File name the backend looks for at the root of the uploaded source. */
 export const SCHEMA_FILE = "schema.json";
 
-export const MAX_SCHEMA_BYTES = 256 * 1024;
-export const MAX_SCHEMA_OBJECTS = 50;
-export const MAX_SCHEMA_FIELDS = 200;
+export const MAX_SCHEMA_BYTES = 2 * 1024 * 1024;
+export const MAX_SCHEMA_OBJECTS = 200;
+export const MAX_SCHEMA_FIELDS = 500;
 export const MAX_NAME_LENGTH = 255;
 
 /** Every field type the object engine supports. */

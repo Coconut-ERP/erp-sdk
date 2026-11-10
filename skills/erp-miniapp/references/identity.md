@@ -11,6 +11,7 @@ User JWTs never reach a mini app.
 - [Frontend](#frontend)
 - [Server](#server)
 - [Authority models](#authority-models)
+- [Feature permissions](#feature-permissions)
 - [Host side](#host-side)
 - [Local development](#local-development)
 - [Security checklist](#security-checklist)
@@ -119,6 +120,64 @@ await leavesAsUser.create({ Reason: req.body.reason });   // 403 if the user can
 Outside the initData flow, `app.asUser(accessToken)` does the same. The two can mix
 per endpoint — read as `client` to see only permitted rows, write as `app`.
 
+## Feature permissions
+
+Authority decides *whose data* a call may touch; feature permissions decide *which
+screens and actions* a user gets. The verified `user.id` from `session()` is the key
+for both options below. **Before implementing, ask the user** which features are
+gated, who should hold each, and which option fits — the answer changes the schema,
+so it comes before `schema.json` is written.
+
+**A. ERP roles and custom groups.** `app.member(id)` (`GET
+/workspaces/current/members/:id`, membership or user id; the app's `writer` key holds
+`workspace:member:read`) returns the member with:
+
+- `roles` — the workspace role (`owner`, `admin`, `maintainer`, `writer`, …) followed
+  by the active custom IAM groups the user is in directly;
+- `permissions` — every `resource:action` that applies, `*` expanded, anything a
+  deny covers removed. Object-scoped grants are left out. A non-active member has
+  `roles = [role]` and no permissions.
+
+```ts
+const memberCache = new Map<string, { at: number; member: WorkspaceMemberDto }>();
+
+async function memberOf(userId: string) {
+  const hit = memberCache.get(userId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.member;
+  const member = await app.member(userId);
+  memberCache.set(userId, { at: Date.now(), member });
+  return member;
+}
+
+function requireGroup(group: string) {
+  return async (req, res, next) => {
+    const member = await memberOf(req.erp.user.id);
+    if (!member.roles.includes(group)) return res.status(403).json({ error: "forbidden" });
+    next();
+  };
+}
+
+app.post("/api/leaves/:id/approve", requireGroup("Trưởng phòng"), approve);
+```
+
+Admins manage membership in the ERP; the app just reads it. Group names are display
+names — agree them with the user, and keep them in config rather than scattered.
+
+**B. The app's own role table.** Declare an object in `schema.json` — e.g. `App Role`
+with `User` (`single_select`, `source: "workspace_users"`) and `Role` (static
+options) — and look the caller up in it. Use this when the roles only mean something
+inside this app. Decide with the user who may edit the table (an in-app admin screen
+gated by itself, or editing the object in the ERP), and seed the first admin.
+
+```ts
+const roles = await app.object("App Role");
+const row = await roles.records().where("User", "equals", req.erp.user.id).first();
+const role = row?.data.Role ?? "viewer";
+```
+
+Either way: check on the **server** after `session()`, never trust a role the
+frontend sent, and return what the user may do to the frontend only to hide buttons.
+
 ## Host side
 
 Only when you also build the page that opens the app. Each app lives at its own
@@ -154,5 +213,7 @@ ERP_BASE_URL=http://localhost:8000 ERP_API_KEY=erp_sk_... PORT=4567 npm start
 - [ ] `receiveInitData` and `postMessage` name specific origins.
 - [ ] initData is never logged or sent to analytics.
 - [ ] Every authorization decision happens on the server after `session()`.
+- [ ] Feature permissions follow the model the user chose (ERP groups or the app's
+      role table), with no hard-coded user ids.
 - [ ] Under app authority, per-user queries filter on the verified user id.
 - [ ] The API key never reaches the browser, output files or logs.

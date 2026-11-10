@@ -138,7 +138,22 @@ fields, where `null` clears the value. To add one link, send
 - A `rollup` aggregates the rows that **link in**: the relation sits on the child
   object and points at the parent, and the parent sums its children. To total child
   rows onto a parent, set the child's relation, not the parent's. `sum` over no
-  children is `0`; `avg` / `min` / `max` are empty.
+  children is `0`; `avg` / `min` / `max` are empty. `first` / `last` carry one
+  child's value instead (ordered by an optional sort field, else creation order) —
+  "the customer's latest order code"; an undated child is never "last" while a dated
+  one exists.
+- A `lookup` / `rollup` (and a `formula` over one) is **hidden** from a reader whose
+  read scope is not unrestricted on every object down its chain: absent from
+  `computedData`, an unknown field in filters and sorts, `NULL` in dashboard SQL.
+  Missing computed values under `asUser` are this, not a bug.
+- Writes are held to the row scope on both sides: `create` needs a create scope on
+  *that* object, and an `update` that moves the record out of the writer's update
+  scope is a 403. A relation may only point at records the writer can read.
+- Writing an `attachment` value shares the file with **everyone who can read the
+  object**, whatever their row scope, and detaching never revokes it. Only files the
+  writer can read are shared.
+- In filters a missing value fails every comparison except `not_equals`; text
+  `contains` is case-insensitive and treats `%` / `_` literally.
 - `sum` / `avg` turn unparseable strings into `0`; check the column first.
 - After a structure change the client did not make, call `erp.invalidate()` or the
   cache keeps the old fields.

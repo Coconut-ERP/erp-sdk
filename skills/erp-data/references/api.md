@@ -94,10 +94,11 @@ transaction as the rest of the row.
   `createLink` / `deleteLink`. At most 20,000 links per request.
 - The SDK throws `RelationValueError` before sending when the array is too long, is
   not an array, or holds something other than ids (a whole `RecordDto`, say).
-- One bad id — missing, wrong target table, a self-link — fails the whole request,
-  bulk calls included.
-- A query returns every outgoing relation as an id array; `create` / `update` return
-  only the fields they wrote; `get(id)` returns none.
+- One bad id — missing, unreadable to the writer, wrong target table, a self-link —
+  fails the whole request with the same 400, bulk calls included.
+- A query returns every outgoing relation as an id array; `create`, `createMany` and
+  `update` return the record re-read **after rules ran**, relation ids included;
+  `get(id)` returns none.
 - A `rollup` reads a relation from the other side: it lives on the parent and
   aggregates every child row whose relation points at it. Link a new child by
   writing the child's relation; nothing on the parent needs re-linking.

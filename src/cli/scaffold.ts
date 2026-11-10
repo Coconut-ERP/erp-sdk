@@ -18,7 +18,7 @@ export interface ScaffoldOptions {
  * with the rest of the pinned URLs when cutting a release.
  */
 export const DEFAULT_SDK_SPEC =
-  "https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.4.1/erp-sdk.tgz";
+  "https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz";
 
 export interface ScaffoldResult {
   dir: string;
@@ -426,7 +426,7 @@ npx erp objects show "${vars.objectName}"
 ## Triển khai
 
 Zip thư mục (bỏ \`node_modules\`, **giữ \`schema.json\`**) rồi upload qua module
-Mini App của ERP; nền tảng build bằng nixpacks và inject \`ERP_BASE_URL\`,
+Mini App của ERP; nền tảng build bằng Railpack và inject \`ERP_BASE_URL\`,
 \`ERP_API_KEY\` (xoay vòng mỗi lần deploy), \`ERP_WORKSPACE_ID\`, \`PORT\`.
 
 \`\`\`bash

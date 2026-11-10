@@ -133,7 +133,9 @@ await erp.wiki.waitForIndex(attached.id);                    // check indexStatu
 Changed content is a new source; that keeps citations stable. An attachment works the
 same way: a `ready` copy is frozen, and editing or replacing the file in the drive
 changes nothing in the wiki. To pick up a new version, `detachFile` then `attachFile`
-again — attaching a file that is already on the page is a 409.
+again — attaching a file that is already on the page is a 409. Attaching reuses the
+index of the file's current version when one exists (another page's, or a
+`files.ask`), so re-attaching an unchanged file is instant and indexes nothing.
 
 > **Attaching a file discloses it to the page's readers.** The copy stops following
 > the file's own sharing, so everyone who can read the page can ask what it says —

@@ -43,6 +43,8 @@ SELECT "Machine Name", "Actual Output" FROM "Production"
   means a missing `GROUP BY`.
 - ≤ 20,000 characters and ≤ 20 parameters.
 - The caller's row scope still applies, so results can differ between users.
+- A `lookup` / `rollup` column the caller may not see (their read scope is not
+  unrestricted down its chain) comes back `NULL` rather than failing the query.
 
 ## Return types
 

@@ -16,8 +16,10 @@ import type {
   TaskDetailDto,
   TaskDto,
   TaskPriority,
+  TaskReportContent,
   TaskStatus,
   TaskTagDto,
+  TaskType,
 } from "./types";
 
 export const TASK_STATUSES: readonly TaskStatus[] = [
@@ -34,6 +36,8 @@ export const TASK_PRIORITIES: readonly TaskPriority[] = [
   "high",
   "urgent",
 ];
+
+export const TASK_TYPES: readonly TaskType[] = ["task", "report"];
 
 export const TASK_ACTOR_TYPES: readonly TaskActorType[] = ["user", "agent"];
 
@@ -59,6 +63,8 @@ export interface TaskAuthor {
 }
 
 export interface TaskSpec {
+  type?: TaskType;
+  content?: TaskReportContent;
   title: string;
   description?: string;
   status?: TaskStatus;
@@ -77,6 +83,7 @@ export interface TaskChanges {
   priority?: TaskPriority;
   dueDate?: string | Date;
   metadata?: Record<string, unknown>;
+  content?: TaskReportContent;
 }
 
 export interface TaskBoardChanges {
@@ -91,6 +98,7 @@ export interface TaskCommentSpec {
 }
 
 export interface ListTasksOptions {
+  type?: TaskType;
   status?: TaskStatus;
   priority?: TaskPriority;
   assignee?: TaskActor;
@@ -230,6 +238,7 @@ export class TaskBoardApi {
   async list(
     options: ListTasksOptions = {},
   ): Promise<{ tasks: TaskDto[]; meta?: PageMeta }> {
+    checkEnum("type", options.type, TASK_TYPES);
     checkEnum("status", options.status, TASK_STATUSES);
     checkEnum("priority", options.priority, TASK_PRIORITIES);
     checkLength("tag", options.tag, MAX_TASK_TAG_NAME_LENGTH);
@@ -241,6 +250,7 @@ export class TaskBoardApi {
       `/ai-task/boards/${id}/tasks`,
       {
         query: {
+          type: options.type,
           status: options.status,
           priority: options.priority,
           assignedTo: assignee.assignedTo,
@@ -273,6 +283,15 @@ export class TaskBoardApi {
       throw new TaskBoardError("title", "is required");
     }
     checkTaskFields(spec);
+    checkEnum("type", spec.type, TASK_TYPES);
+    if ((spec.type === "report") !== (spec.content !== undefined)) {
+      throw new TaskBoardError(
+        "content",
+        spec.type === "report"
+          ? "a report needs its content"
+          : 'only type "report" carries content',
+      );
+    }
     if (spec.tags && spec.tags.length > MAX_TASK_TAGS) {
       throw new TaskBoardError(
         "tags",
@@ -280,6 +299,8 @@ export class TaskBoardApi {
       );
     }
     const body = {
+      type: spec.type,
+      content: spec.content,
       title: spec.title,
       description: spec.description,
       status: spec.status,

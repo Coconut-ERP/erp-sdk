@@ -20,7 +20,22 @@
 | `agent` | `prompt` — ≤ 8,000 characters | opens a hidden copilot conversation with the prompt |
 
 Triggers, draft/publish/version, webhook URLs, sharing and run history are the same
-for both. What runs inside a script is `workflow-runtime.md`; everything specific to
+for both.
+
+`mode` is separate from `kind` and decides which list a workflow shows in:
+
+| `mode` | What it is |
+| --- | --- |
+| `manual` (default) | Every workflow a person or the copilot creates — the only mode `list()` returns by default |
+| `self_driving` | A **scout**, for self-optimizing loops: an agent workflow whose prompt (≤ 500 words) says only *what to watch*, its cron how often. Each run wraps the prompt in an anomaly hunt and files at most one `report` card on the member's task board, tagged `scout` |
+| `feed`, `self_remind` | Reserved; nothing creates them |
+
+`create({ kind: "agent", mode: "self_driving", … })` makes a scout (a draft, like any
+workflow). `list({ mode })` / `listAll({ mode })` take a mode or `"all"`;
+`handle(name)` already resolves across every mode. Mode is a listing default, not a
+permission. Workflows installed from the marketplace land as drafts; an upgrade
+overwrites their code/prompt/trigger and returns them to draft — done in the ERP app,
+not the SDK. What runs inside a script is `workflow-runtime.md`; everything specific to
 agents is `agent-workflows.md`.
 
 ## Lifecycle
@@ -173,9 +188,9 @@ await wf.runs({ limit: 20, offset: 0 });
 
 | Member | Notes |
 | --- | --- |
-| `erp.workflows.list({ limit?, offset? })` · `listAll()` | Without `code`; use `listAll` — pages are filtered after paginating |
+| `erp.workflows.list({ limit?, offset?, mode? })` · `listAll({ mode? })` | Without `code`; `manual` only unless `mode` says otherwise; use `listAll` — pages are filtered after paginating |
 | `erp.workflows.create({ name, code, trigger, description?, env? })` | Script workflow, returned as a draft |
-| `erp.workflows.create({ name, kind: "agent", prompt, trigger, description? })` | Agent workflow |
+| `erp.workflows.create({ name, kind: "agent", prompt, trigger, description?, mode? })` | Agent workflow; `mode: "self_driving"` makes a scout |
 | `erp.workflows.check(code)` · `testRun({ code, input?, workflowId? })` | `workflow-testing.md` |
 | `erp.workflow(nameOrId)` | Handle, with `code` loaded |
 | `wf.id` · `name` · `version` · `status` · `isPublished` · `trigger` · `code` · `envNames` · `meta` | |

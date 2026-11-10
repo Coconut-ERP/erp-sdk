@@ -12,9 +12,12 @@
 
 ## Runtime contract
 
-1. **A standard start command.** Node: a `start` script (nixpacks runs `npm i`, then
-   `npm start`). Other stacks follow nixpacks conventions and call the REST API with
-   the same headers the SDK sends.
+1. **A standard start command.** Node: a `start` script (Railpack installs with the
+   lockfile's package manager, then runs `start`). Bun apps (`bun.lock` or
+   `packageManager: bun@…`) install and run with Bun. Node is **26** unless the app
+   ships `.nvmrc` or `.node-version` — an `engines.node` pin alone is overridden, so
+   pin with one of those files. Other stacks follow Railpack conventions and call the
+   REST API with the same headers the SDK sends.
 2. **Listen on `process.env.PORT`, bind `0.0.0.0`.**
 3. **Absolute paths are fine.** Each app gets its own subdomain — a Traefik
    `Host()` router with nothing rewritten — so it is its own origin at the root
@@ -38,11 +41,12 @@ run.
 
 ## Install sources
 
-Only two `source` values exist — anything else is a 400:
+Three `source` values exist — anything else is a 400:
 
 | Source | Install | New version |
 | --- | --- | --- |
 | `zip` | multipart `POST /mini-apps`, field `file` | multipart `PUT /:id/source`, field `file` — redeploys |
+| `marketplace` | JSON `{ source: "marketplace", package, version? }` — a prebuilt image from the workspace's marketplace, its `schema.json` reviewed like a zip's | `POST /:id/upgrade { version? }` re-stages the schema and redeploys; uploading a zip detaches it from the marketplace |
 | `external` | JSON body naming a URL the developer already runs themselves — **not built, hosted or fetched server-side**; only the importer sees or removes it, and it can't be shared workspace-wide | n/a — edit the URL and reopen it |
 
 A zip is built from the project root without `node_modules/` or `.git/`, capped at
@@ -131,7 +135,7 @@ falls back to a default.
 | `failed` with `SchemaMismatchError` | The workspace changed after approval; `.missing` / `.conflicts` or `schemaPlan` name the gap |
 | 400 on zip upload about a field or type | `schema.json` breaks a rule; show the message |
 | 403 on apply | The clicker lacks `object:create` / `object:field:create` |
-| `failed` with nixpacks output | No `start` script, stale lockfile, or unrecognised stack |
+| `failed` with Railpack output | No `start` script, stale lockfile, wrong Node (pin it in `.node-version`), or unrecognised stack |
 | Build succeeds, never `running` | Not listening on `PORT`, or bound to `localhost` |
 | 401 from `session()` | initData expired or belongs to another app; fetch a fresh one |
 | 401/403 after a redeploy | The old key was cached; read `process.env.ERP_API_KEY` each time |
