@@ -304,6 +304,10 @@ describe("usage errors", () => {
     const cli = harness({});
     expect(await cli.run(["records", "query", "Hóa đơn"])).toBe(2);
     expect(cli.errorJson().error.type).toBe("UsageError");
+    // The init command was removed; mini apps start from `erp-miniapp init`.
+    const init = harness({});
+    expect(await init.run(["init", "my-app"])).toBe(2);
+    expect(init.errorJson().error.type).toBe("UsageError");
 
     const other = harness(SCHEMA_ROUTES);
     expect(await other.run(["objects", "list", "--nope", "1"])).toBe(2);
@@ -320,7 +324,7 @@ describe("usage errors", () => {
   });
 });
 
-describe("scaffolding", () => {
+describe("skill install", () => {
   const dirs: string[] = [];
 
   afterEach(async () => {
@@ -334,43 +338,6 @@ describe("scaffolding", () => {
     dirs.push(dir);
     return dir;
   }
-
-  it("writes a runnable mini app that declares its tables", async () => {
-    const dir = await temp();
-    const cli = harness({});
-    expect(
-      await cli.run([
-        "init",
-        join(dir, "don-xin-nghi"),
-        "--name",
-        "Đơn xin nghỉ",
-      ]),
-    ).toBe(0);
-
-    const result = cli.json();
-    expect(result.files).toContain("server.js");
-    expect(result.files).toContain("schema.json");
-
-    const declaration = JSON.parse(
-      await readFile(join(dir, "don-xin-nghi", "schema.json"), "utf8"),
-    ) as { objects: { name: string }[] };
-    expect(declaration.objects[0]?.name).toBe("Đơn xin nghỉ");
-    const manifest = JSON.parse(
-      await readFile(join(dir, "don-xin-nghi", "package.json"), "utf8"),
-    ) as { name: string; dependencies: Record<string, string> };
-    expect(manifest.name).toBe("don-xin-nghi");
-    expect(manifest.dependencies["erp-sdk"]).toBeTruthy();
-
-    const server = await readFile(
-      join(dir, "don-xin-nghi", "server.js"),
-      "utf8",
-    );
-    expect(server).toContain('const OBJECT_NAME = "Đơn xin nghỉ"');
-    expect(server).toContain("app.session(initData)");
-
-    // Second run must not clobber files silently.
-    expect(await cli.run(["init", join(dir, "don-xin-nghi")])).toBe(2);
-  });
 
   it("installs every bundled skill", async () => {
     const dir = await temp();

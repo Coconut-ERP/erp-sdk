@@ -1,8 +1,8 @@
 # User identity — initData and sessions
 
 A mini app runs on its own API key but still needs to know **who is clicking**. The
-app is served at its own subdomain (its own origin, not an iframe); the ERP host
-hands it a signed string and the app's server trades it for a verified identity.
+app is served at its own subdomain (its own origin) and the ERP shows it in an
+iframe pointing there; the ERP host hands it a signed string and the app's server trades it for a verified identity.
 User JWTs never reach a mini app.
 
 ## Contents
@@ -23,7 +23,7 @@ Host app (logged-in user)
   │ POST /auth/miniapp/init-data { serviceAccountId }   ← the target app's service account
   ▼
 initData = "user=%7B…%7D&workspace_id=…&service_account_id=…&auth_date=…&hash=…"
-  │ URL fragment or postMessage
+  │ iframe src <app url>/#erpInitData=…, later postMessage replies
   ▼
 Mini app frontend → every request to its server with header X-Init-Data
   ▼
@@ -40,32 +40,49 @@ Mini app server: app.session(initData)
 
 ## Frontend
 
-The browser helpers need no API key:
+The browser helpers need no API key. The `erp-miniapp init` template has its own
+copy in `src/lib/client/init-data.ts` (`readInitDataFromLocation`,
+`requestInitData`); elsewhere use the SDK's:
 
 ```ts
 import { readInitDataFromLocation, receiveInitData, parseInitData } from "erp-sdk";
 
 // A: the host put it in the URL — <app url>/#erpInitData=<encoded> (or ?erpInitData=)
-// B: the host posts { type: "erp-miniapp:init-data", initData }
-const initData =
-  readInitDataFromLocation() ??
-  (await receiveInitData({ allowedOrigins: ["https://erp.example.com"], timeoutMs: 10_000 }));  // "*" is rejected
+// B: ask the host — it only answers { type: "erp-miniapp:request-init-data" }
+//    with { type: "erp-miniapp:init-data", initData }, never pushes unprompted
+async function initDataFromHost() {
+  if (window.parent === window) throw new Error("Open this app from the ERP"); // no host to ask
+  // Listen first, then ask, so the reply can't be missed.
+  const reply = receiveInitData({ allowedOrigins: ["https://erp.example.com"], timeoutMs: 10_000 }); // "*" is rejected
+  window.parent.postMessage({ type: "erp-miniapp:request-init-data" }, "*"); // no secret in the request
+  return reply;
+}
+const initData = readInitDataFromLocation() ?? (await initDataFromHost());
 
 parseInitData(initData).user?.displayName;   // UNVERIFIED — display only
 
-await fetch("api/leaves", { headers: { "X-Init-Data": initData } });
+await fetch("/api/leaves", { headers: { "X-Init-Data": initData } });
 ```
 
-On a 401, ask the host for a fresh string — the ERP host already answers this message
-— and retry. This only works if the host kept a reference to the app's window (it
-opened it with `window.open`, not a plain redirect), so `window.opener` exists:
+On a 401, ask the host for a fresh string and retry. The app runs in the host's
+iframe, so it asks its parent; the ERP host answers only the iframe it created,
+from that app's origin, with `{ type: "erp-miniapp:init-data", initData }`:
 
 ```ts
-window.opener?.postMessage({ type: "erp-miniapp:request-init-data" }, "*");
-const fresh = await receiveInitData({ allowedOrigins: ["https://erp.example.com"] });
+if (window.parent === window) throw new Error("Open this app from the ERP");
+const fresh = receiveInitData({ allowedOrigins: ["https://erp.example.com"], timeoutMs: 10_000 });
+window.parent.postMessage({ type: "erp-miniapp:request-init-data" }, "*");
+const initData = await fresh;
 ```
 
+Start listening before posting so a fast reply is not missed. Outside the ERP
+(`window.parent === window`) there is nobody to ask — fail with a clear message.
+
 ## Server
+
+In the Next.js template this is done for you: `withErp` (`src/lib/api/route.ts`)
+reads `X-Init-Data`, resolves the user through `src/lib/erp/session.ts` and returns
+JSON errors (401 → the frontend fetches fresh initData). The same in Express:
 
 ```ts
 const sessions = new Map();
@@ -180,21 +197,25 @@ frontend sent, and return what the user may do to the frontend only to hide butt
 
 ## Host side
 
-Only when you also build the page that opens the app. Each app lives at its own
-subdomain (its own origin) — there is no iframe to embed it in, so the host opens
-or navigates to that origin directly and hands it initData one of two ways:
+Only when you also build the page that opens the app — the ERP frontend already
+does this. It embeds an iframe whose src is the app's own origin with initData in
+the fragment, then answers refresh requests from that frame only:
 
 ```ts
-const { initData } = await hostClient.issueInitData(app.serviceAccountId);
-
-// A: URL fragment — works for a new tab or a top-level redirect alike
-location.href = `${app.url}/#erpInitData=${encodeURIComponent(initData)}`;
-// or: window.open(`${app.url}/#erpInitData=${encodeURIComponent(initData)}`);
-
-// B: postMessage — only if the host keeps a reference to the opened window
 import { sendInitDataToFrame } from "erp-sdk";
-const opened = window.open(app.url);
-sendInitDataToFrame(opened, initData, new URL(app.url).origin);
+
+const { initData } = await hostClient.issueInitData(app.serviceAccountId);
+const src = new URL(app.url);
+src.hash = "erpInitData=" + encodeURIComponent(initData);
+iframe.src = src.toString();
+
+const origin = new URL(app.url).origin;
+window.addEventListener("message", async (event) => {
+  if (event.source !== iframe.contentWindow || event.origin !== origin) return;
+  if (event.data?.type !== "erp-miniapp:request-init-data") return;
+  const { initData } = await hostClient.issueInitData(app.serviceAccountId);
+  sendInitDataToFrame(iframe.contentWindow!, initData, origin);
+});
 ```
 
 ## Local development
@@ -210,7 +231,10 @@ ERP_BASE_URL=http://localhost:8000 ERP_API_KEY=erp_sk_... PORT=4567 npm start
 ## Security checklist
 
 - [ ] No user JWT is received or stored — initData only.
-- [ ] `receiveInitData` and `postMessage` name specific origins.
+- [ ] The host's reply (`sendInitDataToFrame`) and `receiveInitData` name exact origins;
+      the frame's `request-init-data` message carries no secret, so `"*"` is fine there.
+      (The template's `requestInitData` deliberately accepts a reply from any origin:
+      the string is only a claim until `session()` verifies it on the server.)
 - [ ] initData is never logged or sent to analytics.
 - [ ] Every authorization decision happens on the server after `session()`.
 - [ ] Feature permissions follow the model the user chose (ERP groups or the app's

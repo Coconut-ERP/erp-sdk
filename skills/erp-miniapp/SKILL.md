@@ -1,13 +1,14 @@
 ---
 name: erp-miniapp
-description: Builds mini apps on Coconut ERP with erp-sdk — small web apps that use the ERP as their database, access control and identity, opened inside the ERP. Covers `erp init`, declaring tables in schema.json and checking them with `assertSchema`, Telegram-style signed initData and `session()`, service-account permissions, per-feature roles (ERP groups via `member()` or an app role table — always asked of the user), and the deploy contract (Railpack, PORT, own subdomain, schema review). Use when the user wants an app on the ERP ("a leave request app", "a data entry form for staff", "a dashboard app for managers", "a web app without its own database") or mentions mini apps, schema.json, initData or deploying to the ERP. Scripts that only read or write existing data are erp-data.
+description: Builds mini apps on Coconut ERP with erp-sdk — small web apps that use the ERP as their database, access control and identity, opened inside the ERP in an iframe. Covers starting with `erp-miniapp init` (Next.js + Bun), declaring tables in schema.json and checking them with `assertSchema`, Telegram-style signed initData and `session()`, service-account permissions, per-feature roles (ERP groups via `member()` or an app role table — always asked of the user), and the deploy contract (Railpack, PORT, own subdomain, schema review). Use when the user wants an app on the ERP ("a leave request app", "a data entry form for staff", "a dashboard app for managers", "a web app without its own database") or mentions mini apps, schema.json, initData or deploying to the ERP. Scripts that only read or write existing data are erp-data.
 ---
 
 # Mini apps on the ERP
 
 A mini app is a small web app installed per workspace and served at its own
-subdomain (its own origin, no path prefix, no iframe), while the ERP supplies its
-data, access control and user identity through Telegram-style signed initData. The
+subdomain (its own origin, no path prefix). The ERP opens it in an iframe pointing
+at that origin and supplies its data, access control and user identity through
+Telegram-style signed initData. The
 **server** half is required: it holds the API key and calls the ERP through the
 SDK. The **frontend** half is optional and never sees the key.
 
@@ -23,23 +24,35 @@ Four constraints shape every design:
 4. **Who may use which feature is a design decision you MUST ask the user about**
    before writing it — ERP roles and groups, or the app's own role table. → §4
 
-## 1. Start from the scaffold
+## 1. Start with erp-miniapp init
+
+Every mini app starts from `erp-miniapp-cli`:
 
 ```bash
-npx erp init leave-request --name "Leave Request" --object "Leave Request"
+npm i -g https://github.com/Coconut-ERP/erp-miniapp-cli/releases/download/latest/erp-miniapp-cli.tgz
+erp-miniapp init leave-request
 ```
 
-It writes `server.js` (Express with the initData bridge), `schema.json`,
-`public/index.html`, `.env.example` and `README.md`, and runs as is — iterate on it
+It writes a Next.js + Bun project with `@erp/miniapp-ui`, erp-sdk, `schema.json`,
+the initData bridge (`src/lib/client/init-data.ts`, `withErp` in
+`src/lib/api/route.ts`), the SDK boot in `src/lib/erp/`, and installs these skills
+into the project. `erp-miniapp zip` packages it for deploy (→ §5). Iterate on it
 rather than starting from nothing.
 
-Boot in this order:
+**In an `erp-miniapp init` project**, the tables are declared in
+`src/lib/erp/schema.ts` (`declaration()`) — that is the source of truth;
+`bun run schema` regenerates `schema.json` from it, so never edit `schema.json` by
+hand there. Boot is lazy, in `src/lib/erp/app.ts` (`getErp()`), and runs
+`assertSchema(declaration())`. Edit those files; don't add the snippet below.
+
+**Other setups** (plain Node, Express, …) boot in this order, reading `schema.json`
+from the project root:
 
 ```ts
 import { readFileSync } from "node:fs";
 import { createMiniApp } from "erp-sdk";
 
-const schema = JSON.parse(readFileSync(new URL("./schema.json", import.meta.url), "utf8"));
+const schema = JSON.parse(readFileSync("schema.json", "utf8"));   // run from the project root
 
 const app = await createMiniApp({
   baseUrl: process.env.ERP_BASE_URL,
@@ -61,7 +74,10 @@ boot with `MissingPermissionsError`.
 
 ## 2. Declare tables in `schema.json`
 
-At the project root. Each object is the body of `POST /objects` plus its `fields`:
+The deployer reviews `schema.json` at the project root. In an `erp-miniapp init`
+project, write the declaration in `src/lib/erp/schema.ts` and run `bun run schema` to
+regenerate `schema.json`. In other setups, edit `schema.json` directly. Either way it
+holds the same shape — each object is the body of `POST /objects` plus its `fields`:
 
 ```json
 {
@@ -97,7 +113,8 @@ field is a `conflict` someone fixes by hand. Format, types and rules:
 Every frontend request carries `X-Init-Data`; the server turns it into a verified
 user with `app.session(initData)` → `{ user, client, expiresIn }`, cached per string.
 initData lives **5 minutes** with no refresh token, so a 401 is routine and the
-frontend asks the host for a fresh string. `parseInitData()` in the browser is
+frontend asks the host for a fresh string with
+`window.parent.postMessage({ type: "erp-miniapp:request-init-data" }, "*")`. `parseInitData()` in the browser is
 unverified and for display only. Middleware, frontend code and caching:
 `references/identity.md`.
 
@@ -111,7 +128,10 @@ Pick one authority model early:
 | Keeping users' data apart | **the app's job**, with `where` | the server's |
 
 Under app authority every per-user query filters on the **verified** id from
-`session()`, never on an id the frontend sent:
+`session()`, never on an id the frontend sent (`req.erp` is the Express middleware's
+result; in the Next.js template `withErp` passes
+`{ erp: { app, objects }, user }` — `erp.app` is the `ErpClient`, `erp.objects` the
+resolved handles):
 
 ```ts
 const { user } = req.erp;
@@ -151,11 +171,17 @@ The ERP builds with Railpack and runs the container behind Traefik. The app must
 - have a start command (Node: a `start` script);
 - **listen on `process.env.PORT` and bind `0.0.0.0`**, not `localhost`;
 - read every credential from the environment, where the ERP injects `ERP_BASE_URL`,
-  `ERP_API_KEY`, `ERP_WORKSPACE_ID` and `PORT`.
+  `ERP_API_KEY`, `ERP_WORKSPACE_ID`, `PORT` and `ERP_DATA_DIR` (a persistent volume
+  at `/.data` that survives redeploys — write files there, not in the app folder).
 
 Each app gets its own subdomain (its own origin, Traefik `Host()` routing, nothing
 rewritten), so absolute paths and asset URLs work as written — no path-prefix or
-relative-URL requirement.
+relative-URL requirement. The ERP shows that origin in an iframe.
+
+Package with `erp-miniapp zip`: it runs `bun run check` when the project has a
+`check` script (`--no-check` skips it), keeps `bun.lock`, and leaves out
+`node_modules`, `.next`, `.git`, `.env*` (except `*.example`), build/agent folders and
+npm/yarn/pnpm lockfiles — full list in `references/deploy.md`.
 
 **Never set `ERP_ENV=development` on an installed app**: every record write becomes a
 dry run, and the app looks healthy while saving nothing.
@@ -174,8 +200,8 @@ ask first.
   `validateSchema` / `planSchema` / `assertSchema`, evolving a schema.
 - `references/identity.md` — the initData flow, frontend and server code, the two
   authority models, feature permissions, a security checklist.
-- `references/deploy.md` — runtime contract, install sources, schema review, status
-  lifecycle, operations, common errors.
+- `references/deploy.md` — runtime contract, packaging, install sources, schema
+  review, status lifecycle, operations, logo, common errors.
 - Skill `erp-data` — queries, relations, `DataFrame`, SQL.
 - Skill `erp-tools` — workflows, the drive, and the task board (reached through
   `session(initData).client`, never the app's own key).

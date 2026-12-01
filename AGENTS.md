@@ -13,8 +13,8 @@ as their engine instead of a database. Data lives in the workspace's object engi
 (objects → fields → records), the app authenticates with a service-account API key
 (`erp_sk_…`), and it learns *who* is using it through Telegram-style signed `initData`.
 
-Documentation is Vietnamese and lives in `docs/` (`docs/README.md` is the index); the
-English README covers the same surface. Keep both in sync when public API changes.
+Documentation is `README.md` plus the agent skills in `skills/`. Keep both in sync when
+public API changes.
 
 ## Commands
 
@@ -60,8 +60,9 @@ building `dist/`), typecheck, test, build, `npm pack` → `erp-sdk.tgz`, smoke-t
 tarball under both npm and bun, `gh release create` for the tag, then re-point `latest`.
 Running the workflow manually from the Actions tab does everything except publish, leaving
 the tarball as an artifact — use that to test pipeline changes. Afterwards, bump the
-pinned URL wherever it appears: `README.md`, `docs/`, `skills/`, and `DEFAULT_SDK_SPEC`
-in `src/cli/scaffold.ts` (what `erp init` writes into a generated app).
+pinned `v<version>` URLs in `README.md` (and `skills/`, if any appear there), and the
+erp-sdk entry of `FALLBACK` in erp-miniapp-cli `src/init.mjs`, which `erp-miniapp init`
+uses when it cannot resolve the latest release.
 
 Why a tarball and not just `github:Coconut-ERP/erp-sdk`:
 
@@ -125,7 +126,7 @@ write the app's `schema.json` and validate its format with `validateSchema`.
 | `src/webapp.ts` | Browser side of the initData bridge: URL param, `postMessage`, and `parseInitData` (unverified, display only) |
 | `src/errors.ts` | Error classes that carry the fix, not just a message |
 | `src/mode.ts` | `ERP_ENV` → `production` \| `development`, the switch that makes every record write a server-side dry run |
-| `src/cli/` | `args` (parsing), `commands` (the registry), `index` (`runCli`), `help`, `main` (bin entry), `scaffold` (`erp init`), `skill` (`erp skill install`) |
+| `src/cli/` | `args` (parsing), `commands` (the registry), `index` (`runCli`), `help`, `main` (bin entry), `skill` (`erp skill install`) |
 | `skills/` | Four agent skills shipped inside the package, split by job: `erp-miniapp/` (build an app on the ERP — `schema.json`, initData, deploy), `erp-data/` (read, write and analyse workspace data with the SDK — records, SQL, dashboards), `erp-tools/` (use the ERP's tools beyond records — workflows and the code inside them, the drive, shared variables, copilot conversations, the personal AI task board) and `erp-wiki/` (write and maintain the workspace wiki, and retrieve from the documents attached to it). Each is a lean `SKILL.md` plus `references/` loaded on demand. `erp skill install` discovers every directory holding a `SKILL.md`, copies them to `~/.agents/skills/` (tool-neutral, one copy per machine) and prints how each agent reaches them — adding a fifth skill needs no code change |
 
 Two cross-cutting ideas explain most of the code:
@@ -197,7 +198,7 @@ the `listAll` helpers; a short page is not the end.
 ## Conventions
 
 - **The CLI's scope is closed: setup, diagnosis, discovery.** `doctor`, `whoami`,
-  `objects list/show`, `schema dump`, `init`, `skill install/path` — and nothing that
+  `objects list/show`, `schema dump`, `skill install/path` — and nothing that
   reads, writes or analyses records. New capability belongs in the SDK (and in the
   skill that teaches it), not in a new command; a command that only wraps one
   SDK call in flags is exactly what was removed. If a command genuinely is setup work, it

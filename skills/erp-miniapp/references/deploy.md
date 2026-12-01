@@ -22,7 +22,8 @@
 3. **Absolute paths are fine.** Each app gets its own subdomain — a Traefik
    `Host()` router with nothing rewritten — so it is its own origin at the root
    path, not a path prefix behind the ERP's. `fetch("/api/me")` and root-relative
-   assets both resolve correctly.
+   assets both resolve correctly. The ERP shows the app in an iframe pointing at
+   that origin.
 4. **Credentials from the environment only**, never written to config files.
 
 | Injected | Meaning |
@@ -31,6 +32,7 @@
 | `ERP_API_KEY` | Service-account key — **rotates on every deploy** |
 | `ERP_WORKSPACE_ID` | The install's workspace (the key already pins it) |
 | `PORT` | The port to listen on |
+| `ERP_DATA_DIR` | `/.data`, a persistent volume per app that survives redeploys — keep files the app writes there. Reserved: a custom variable can't override it |
 
 Custom variables are set at install or with `PUT /mini-apps/:id/env` (a dedicated,
 write-only endpoint — values come back as `***`, and `[KEEP]` in a whole-map PUT
@@ -49,12 +51,26 @@ Three `source` values exist — anything else is a 400:
 | `marketplace` | JSON `{ source: "marketplace", package, version? }` — a prebuilt image from the workspace's marketplace, its `schema.json` reviewed like a zip's | `POST /:id/upgrade { version? }` re-stages the schema and redeploys; uploading a zip detaches it from the marketplace |
 | `external` | JSON body naming a URL the developer already runs themselves — **not built, hosted or fetched server-side**; only the importer sees or removes it, and it can't be shared workspace-wide | n/a — edit the URL and reopen it |
 
-A zip is built from the project root without `node_modules/` or `.git/`, capped at
-20,000 entries and 1 GiB uncompressed, and keeps `schema.json`:
+A zip is built from the project root, capped at 20,000 entries and 1 GiB
+uncompressed, and keeps `schema.json` and the lockfile Railpack installs from:
+`erp-miniapp zip` keeps `bun.lock`; a hand-made zip ships the one lockfile of the
+package manager the app uses. Build it with `erp-miniapp zip`:
+it runs `bun run check` first when a `check` script exists (`--no-check` skips it)
+and leaves out `node_modules`, `.next`, `.git`, `artifacts` (earlier zips),
+`certificates`, the agent folders `.agents`, `.claude`, `.cursor`, `.codex`,
+`.vscode`, `.marketplace`, the file `.mcp.json`, `.env*` (except `*.example`), and
+npm/yarn/pnpm lockfiles. By hand, exclude the same — `.env*` holds secrets:
 
 ```bash
-zip -r app.zip . -x "node_modules/*" -x ".git/*"
+zip -r app.zip . -x "node_modules/*" -x ".git/*" -x ".next/*" -x "*/.next/*" \
+  -x "artifacts/*" -x "certificates/*" -x ".agents/*" -x ".claude/*" -x ".cursor/*" \
+  -x ".codex/*" -x ".vscode/*" -x ".marketplace/*" -x ".mcp.json" \
+  -x ".env*" -x "*/.env*" -x "package-lock.json" -x "npm-shrinkwrap.json" \
+  -x "pnpm-lock.yaml" -x "yarn.lock"
 ```
+
+That line also drops `.env.example`; add it back with `zip app.zip .env*.example`
+if you ship one.
 
 The first deploy after install is automatic unless the schema is pending.
 `external` apps land in status `development` and reject deploy/start/stop/logs/source
@@ -117,14 +133,15 @@ DELETE /mini-apps/:id                remove the container and service account; d
 
 ## Logo
 
-Put `logo.webp` at the project root and serve it at `GET /logo.webp`:
+The ERP loads the logo straight from the running app at `<app URL>/logo.webp`, so
+the app only has to answer `GET /logo.webp` with a WebP image. Next.js (the
+`erp-miniapp init` template) serves `public/logo.webp` there with no code. Express:
 
 ```js
-server.get("/logo.webp", (_req, res) => res.sendFile("logo.webp", { root: process.cwd() }));
+server.use(express.static("public")); // public/logo.webp → /logo.webp
 ```
 
-The deploy detects it and the API exposes `logoUrl`. While the app is stopped the host
-falls back to a default.
+No logo, or the app is stopped → the host shows a default icon.
 
 ## Common errors
 

@@ -2,7 +2,6 @@ import type { ErpClient } from "../client";
 import { ErpApiError } from "../errors";
 import { ERP_ENV_VAR, resolveMode } from "../mode";
 import type { ObjectHandle } from "../objects";
-import { SCHEMA_FILE } from "../schema";
 import type { FieldDto } from "../types";
 import {
   flagBool,
@@ -11,7 +10,6 @@ import {
   type ParsedArgs,
   UsageError,
 } from "./args";
-import { scaffoldMiniApp } from "./scaffold";
 import { bundledSkills, installSkill, skillsSource } from "./skill";
 
 export interface CliContext {
@@ -75,9 +73,9 @@ function describeObject(handle: ObjectHandle) {
 }
 
 /**
- * The CLI is deliberately small: it sets an environment up (`init`, `skill
- * install`), proves the credentials work (`doctor`, `whoami`) and prints the
- * real object/field names an agent needs before writing code (`objects …`,
+ * The CLI is deliberately small: it sets an environment up (`skill install`),
+ * proves the credentials work (`doctor`, `whoami`) and prints the real
+ * object/field names an agent needs before writing code (`objects …`,
  * `schema dump`). Everything else — reading, writing and analysing records —
  * is the SDK's job, so it happens in a script instead of a shell one-liner.
  */
@@ -342,49 +340,6 @@ export const COMMANDS: CommandSpec[] = [
         return;
       }
       ctx.out(schema);
-    },
-  },
-  {
-    name: "init",
-    summary: `Scaffold a runnable mini app (Express + initData bridge + ${SCHEMA_FILE})`,
-    args: [
-      {
-        name: "dir",
-        description: "Target directory (default: current directory)",
-      },
-    ],
-    flags: [
-      { name: "name", value: "text", description: "App display name" },
-      {
-        name: "object",
-        value: "text",
-        description: `Object the app declares in ${SCHEMA_FILE} and reads/writes`,
-      },
-      {
-        name: "sdk",
-        value: "spec",
-        description:
-          "erp-sdk dependency spec (default: the pinned release tarball URL)",
-      },
-      { name: "force", description: "Overwrite existing files" },
-    ],
-    examples: ['erp init my-app --name "Đơn xin nghỉ" --object "Đơn xin nghỉ"'],
-    async run(ctx) {
-      const result = await scaffoldMiniApp({
-        cwd: ctx.cwd,
-        dir: ctx.rest[0] ?? ".",
-        appName: flagString(ctx.args, "name"),
-        objectName: flagString(ctx.args, "object"),
-        sdkSpec: flagString(ctx.args, "sdk"),
-        force: flagBool(ctx.args, "force"),
-      });
-      ctx.note(`Scaffolded ${result.files.length} files in ${result.dir}`);
-      ctx.note(
-        `Edit ${SCHEMA_FILE} to declare the tables this app needs, then check it with ` +
-          `validateSchema()/planSchema() from erp-sdk`,
-      );
-      ctx.note("Next: npm install && ERP_BASE_URL=… ERP_API_KEY=… npm start");
-      ctx.out(result);
     },
   },
   {

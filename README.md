@@ -11,10 +11,6 @@ either as a script or as a prompt handed to its copilot.
 Requires Node 18+ (uses global `fetch`). Works in the browser too, but API keys
 belong on a server — don't ship `erp_sk_*` keys to browsers.
 
-> **📚 Tài liệu đầy đủ (tiếng Việt): [docs/README.md](docs/README.md)** — từ
-> số 0 đến một mini app chạy thật: kiến trúc, quick start, dữ liệu, initData,
-> phân quyền, triển khai, API reference và tutorial từng bước.
-
 ## Install
 
 This package is **not published to npm**. Every release is a prebuilt tarball
@@ -22,10 +18,10 @@ attached to a [GitHub Release](https://github.com/Coconut-ERP/erp-sdk/releases) 
 install it by URL with any package manager:
 
 ```bash
-npm  install https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz
-bun  add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz
-pnpm add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz
-yarn add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz
+npm  install https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.6.0/erp-sdk.tgz
+bun  add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.6.0/erp-sdk.tgz
+pnpm add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.6.0/erp-sdk.tgz
+yarn add     https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.6.0/erp-sdk.tgz
 ```
 
 In a `package.json` dependency list that reads:
@@ -33,7 +29,7 @@ In a `package.json` dependency list that reads:
 ```json
 {
   "dependencies": {
-    "erp-sdk": "https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.5.11/erp-sdk.tgz"
+    "erp-sdk": "https://github.com/Coconut-ERP/erp-sdk/releases/download/v0.6.0/erp-sdk.tgz"
   }
 }
 ```
@@ -81,7 +77,6 @@ npx erp whoami                                  # who this key is, and its IAM r
 npx erp objects list                            # what tables exist
 npx erp objects show "Đơn xin nghỉ"             # fields, types, config
 npx erp schema dump --out workspace.json        # whole workspace as JSON
-npx erp init my-app --name "Đơn xin nghỉ"       # runnable Express mini app
 npx erp skill install                           # the agent skills, see below
 ```
 
@@ -128,14 +123,24 @@ mkdir -p ~/.claude/skills \
 `--dir` overrides the target (`erp skill install --dir .claude/skills` keeps
 them inside one repo instead).
 
-See [docs/10-cli-va-ai-agent.md](docs/10-cli-va-ai-agent.md) (tiếng Việt).
-
 ## Quick start
 
+The standard way to build a mini app is
+[`erp-miniapp-cli`](https://github.com/Coconut-ERP/erp-miniapp-cli):
+`erp-miniapp init <name>` creates a Next.js + Bun project with this SDK, the
+initData bridge and the agent skills; `erp-miniapp zip` packages it for deploy.
+
+```bash
+npm i -g https://github.com/Coconut-ERP/erp-miniapp-cli/releases/download/latest/erp-miniapp-cli.tgz
+erp-miniapp init my-app
+```
+
+The ERP serves each app at its own subdomain and opens it in an iframe there.
 When the app is installed through the ERP's **Mini App module**
 (`POST /mini-apps`), the platform builds it with Railpack and injects
 `ERP_BASE_URL`, `ERP_API_KEY` (rotated on every deploy), `ERP_WORKSPACE_ID`,
-and `PORT` into the container — so bootstrapping is just:
+`PORT` and `ERP_DATA_DIR` (a persistent volume mounted at `/.data` that
+survives redeploys) into the container — so bootstrapping is just:
 
 ```ts
 import { createMiniApp } from "erp-sdk";
@@ -473,8 +478,8 @@ renaming breaks `object("old name")` and any dashboard SQL quoting it; the
 client drops its name-keyed caches afterwards. `updateDefinition` is one word
 away from `update`, which writes a **record** — the table versus a row in it.
 
-A complete runnable app built on this flow lives in
-`examples/miniapp-leave-request` (Express + form UI + initData bridge).
+To start a runnable app built on this flow, use `erp-miniapp init <name>`
+(see above).
 
 ## Worked example: leave-request mini app
 
@@ -511,15 +516,32 @@ const { "Đơn xin nghỉ": leaves } = await app.assertSchema(schema);
 // 3. Per launch: know who is interacting — Telegram-style initData.
 //    The host never shares its own token with the mini app.
 
-//    3a. Host app (main app frontend/backend, acting as the logged-in user):
-const { initData } = await hostClient.issueInitData(miniAppServiceAccountId);
-sendInitDataToFrame(iframe.contentWindow!, initData, "https://miniapp.example.com");
-//    ...or embed it in the mini app URL: `https://miniapp.example.com/#erpInitData=<encoded>`
+//    3a. Host app (main app frontend/backend, acting as the logged-in user),
+//        which embeds the mini app in an iframe on the app's own subdomain:
+const miniAppOrigin = "https://miniapp.example.com";
+const launch = await hostClient.issueInitData(miniAppServiceAccountId);
+iframe.src = `${miniAppOrigin}/#erpInitData=${encodeURIComponent(launch.initData)}`;
+//        It never pushes: it answers only the frame's request, checked to come
+//        from iframe.contentWindow and the app's origin, with FRESH initData.
+window.addEventListener("message", async (event) => {
+  if (event.source !== iframe.contentWindow || event.origin !== miniAppOrigin) return;
+  if (event.data?.type !== "erp-miniapp:request-init-data") return;
+  const fresh = await hostClient.issueInitData(miniAppServiceAccountId);
+  sendInitDataToFrame(iframe.contentWindow!, fresh.initData, miniAppOrigin);
+});
 
 //    3b. Mini app frontend picks it up:
-const initData =
-  readInitDataFromLocation() ??
-  (await receiveInitData({ allowedOrigins: ["https://erp-main-app.example.com"] }));
+//        fragment first; otherwise listen, then ask the host (it never pushes):
+let initData = readInitDataFromLocation();
+if (!initData) {
+  if (window.parent === window) throw new Error("Open this app from the ERP");
+  const reply = receiveInitData({
+    allowedOrigins: ["https://erp-main-app.example.com"],
+    timeoutMs: 10_000,
+  });
+  window.parent.postMessage({ type: "erp-miniapp:request-init-data" }, "*"); // no secret
+  initData = await reply;
+}
 const preview = parseInitData(initData); // UNVERIFIED — display only (e.g. "Xin chào An")
 
 //    3c. Mini app server verifies it and acts with the APP's authority:
@@ -582,8 +604,11 @@ if (!member.roles.includes("Trưởng phòng")) return res.status(403).end();
   key is rejected ("issued for a different mini app").
 - initData expires after 5 minutes and the exchanged access token after the
   normal access TTL (~15 min). There is no refresh token: when the session
-  expires, the mini app asks its host for fresh initData — exactly the
-  re-launch model Telegram uses.
+  expires, the mini app asks its host for fresh initData — start
+  `receiveInitData` first, then
+  `window.parent.postMessage({ type: "erp-miniapp:request-init-data" }, "*")` —
+  exactly the re-launch model Telegram uses. The host
+  answers only the iframe it created.
 - The backend re-checks at exchange time that the user is still an active
   member of the workspace, so a removed user's stale initData is dead.
 - `parseInitData` on the client is for greeting text only; nothing client-side
